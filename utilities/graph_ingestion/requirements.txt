@@ -1,0 +1,28 @@
+# Core
+click>=8.1.7
+rich>=13.7.0
+python-dotenv>=1.0.0
+pydantic>=2.5.0
+pydantic-settings>=2.1.0
+
+# AI / LangChain
+langchain>=0.1.0
+langchain-openai>=0.0.5
+langchain-core>=0.1.0
+openai>=1.10.0
+
+# Document parsers
+python-pptx>=0.6.23
+python-docx>=1.1.0
+openpyxl>=3.1.2
+pdfplumber>=0.10.3
+markdown>=3.5.2
+beautifulsoup4>=4.12.3
+
+# Neo4j
+neo4j>=5.15.0
+
+# Utilities
+tqdm>=4.66.1
+tabulate>=0.9.0
+colorama>=0.4.6
