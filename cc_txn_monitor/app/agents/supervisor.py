@@ -3,6 +3,9 @@
 import logging
 from langchain_core.messages import SystemMessage, HumanMessage
 from ..state import AgentState
+from ..observability.sensors import emit_agent_event, record_handoff, emit_metric
+from ..observability.invariants import check_state
+from ..observability.llm_audit import scan_for_injection
 
 logger = logging.getLogger(__name__)
 
@@ -24,6 +27,15 @@ def supervisor_node(state: AgentState) -> dict:
     txn = state["transaction"]
     logger.info("Supervisor processing transaction %s (card: %s, amount: %.2f %s)",
                 txn["transaction_id"], txn["card_id"], txn["amount"], txn["currency"])
+
+    # ── SENSOR: State invariant check at entry ────────────────────────────
+    check_state(state, "supervisor")
+
+    # ── SENSOR: Prompt injection scan on user-controlled fields ───────────
+    injection_found, injection_fields = scan_for_injection(txn, agent="supervisor")
+    if injection_found:
+        logger.error("[SUPERVISOR] Injection attempt in fields: %s — txn=%s",
+                     injection_fields, txn["transaction_id"])
 
     # Quick pre-screening: flag obviously suspicious properties
     initial_flags = []
@@ -58,6 +70,34 @@ def supervisor_node(state: AgentState) -> dict:
     ]
 
     logger.info("Supervisor: initial escalation=%s, pre-score=%.1f", escalation, prelim_score)
+
+    # ── SENSOR: Structured handoff event ─────────────────────────────────
+    emit_agent_event(
+        event="supervisor_handoff",
+        agent="supervisor",
+        transaction_id=txn["transaction_id"],
+        severity="INFO",
+        card_id=txn["card_id"],
+        amount=txn["amount"],
+        currency=txn["currency"],
+        channel=txn["channel"],
+        merchant_country=txn["merchant_country"],
+        transaction_type=txn["transaction_type"],
+        initial_flags=initial_flags,
+        prelim_score=prelim_score,
+        initial_escalation=escalation,
+        injection_attempted=injection_found,
+    )
+    record_handoff(
+        from_agent="supervisor",
+        to_agent="risk_scorer",
+        transaction_id=txn["transaction_id"],
+        risk_score=prelim_score,
+        escalation=escalation,
+        reason="always_routes_to_risk_scorer",
+    )
+    emit_metric("prelim_risk_score", prelim_score, labels={"agent": "supervisor"})
+
     return {
         "messages": messages,
         "risk_score": prelim_score,

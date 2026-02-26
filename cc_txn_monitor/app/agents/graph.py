@@ -13,6 +13,7 @@ Flow:
 """
 
 import logging
+import time
 from langgraph.graph import StateGraph, END
 
 from ..state import AgentState
@@ -22,6 +23,7 @@ from .risk_scorer import risk_scorer_node
 from .pattern_detector import pattern_detector_node
 from .explainer import explainer_node
 from .alert_agent import alert_agent_node, no_alert_node
+from ..observability.sensors import record_handoff, emit_metric, get_tracer
 
 logger = logging.getLogger(__name__)
 
@@ -35,20 +37,54 @@ def _route_after_pattern_detector(state: AgentState) -> str:
     """
     settings = get_settings()
     score = state.get("risk_score") or 0.0
+    txn_id = (state.get("transaction") or {}).get("transaction_id", "UNKNOWN")
 
     if score >= settings.explain_threshold:
-        return "explainer"
+        decision = "explainer"
     elif score >= settings.alert_threshold:
-        return "alert_agent"
+        decision = "alert_agent"
     else:
-        return "no_alert"
+        decision = "no_alert"
+
+    # ── SENSOR: Routing gate event ──────────────────────────────────────
+    record_handoff(
+        from_agent="pattern_detector",
+        to_agent=decision,
+        transaction_id=txn_id,
+        risk_score=score,
+        escalation=state.get("escalation_level") or "LOW",
+        reason="conditional_score_routing",
+        explain_threshold=settings.explain_threshold,
+        alert_threshold=settings.alert_threshold,
+        pattern_matches=state.get("pattern_matches") or [],
+    )
+    emit_metric("routing_decision", 1.0,
+                labels={"gate": "pattern_detector", "routed_to": decision})
+
+    return decision
 
 
 def _route_after_explainer(state: AgentState) -> str:
     """After explanation: alert if score >= threshold, otherwise done."""
     settings = get_settings()
     score = state.get("risk_score") or 0.0
-    return "alert_agent" if score >= settings.alert_threshold else "no_alert"
+    txn_id = (state.get("transaction") or {}).get("transaction_id", "UNKNOWN")
+    decision = "alert_agent" if score >= settings.alert_threshold else "no_alert"
+
+    # ── SENSOR: Post-explainer routing gate ───────────────────────────
+    record_handoff(
+        from_agent="explainer",
+        to_agent=decision,
+        transaction_id=txn_id,
+        risk_score=score,
+        escalation=state.get("escalation_level") or "MEDIUM",
+        reason="post_explainer_alert_threshold_check",
+        alert_threshold=settings.alert_threshold,
+    )
+    emit_metric("routing_decision", 1.0,
+                labels={"gate": "explainer", "routed_to": decision})
+
+    return decision
 
 
 def build_graph() -> StateGraph:

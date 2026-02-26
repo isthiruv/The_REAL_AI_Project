@@ -8,6 +8,8 @@ from ..state import AgentState
 from ..config import get_settings
 from ..tools.bigquery_tool import query_velocity, compute_avg_amount
 from ..tools.spanner_tool import get_card_status
+from ..observability.sensors import emit_agent_event, record_handoff, emit_metric
+from ..observability.invariants import check_state
 
 logger = logging.getLogger(__name__)
 
@@ -31,6 +33,12 @@ def risk_scorer_node(state: AgentState) -> dict:
     risk_factors: list[str] = list(state.get("risk_factors") or [])
     risk_score: float = state.get("risk_score") or 0.0
 
+    # ── SENSOR: State invariant check at entry ────────────────────────────
+    check_state(state, "risk_scorer")
+
+    # Track which tools succeeded/failed for the sensor event
+    _tool_status: dict = {"spanner": "skipped", "bq_velocity": "skipped", "bq_avg_amount": "skipped"}
+
     # ── 1. Card Status (Spanner) ────────────────────────────────────────────
     card_status = "UNKNOWN"
     if settings.spanner_enabled:
@@ -40,8 +48,10 @@ def risk_scorer_node(state: AgentState) -> dict:
             database_id=settings.spanner_database,
             project=settings.gcp_project,
         )
+        _tool_status["spanner"] = "ok" if card_status != "UNKNOWN" else "degraded"
     else:
         card_status = "ACTIVE"  # assume active in local dev
+        _tool_status["spanner"] = "disabled"
 
     if card_status in ("FROZEN", "BLOCKED"):
         risk_score += FROZEN_CARD_SCORE
@@ -59,6 +69,7 @@ def risk_scorer_node(state: AgentState) -> dict:
                 dataset=settings.bq_dataset,
                 table=settings.bq_table,
             )
+            _tool_status["bq_velocity"] = "ok"
             if velocity_count > VELOCITY_THRESHOLD:
                 excess = velocity_count - VELOCITY_THRESHOLD
                 velocity_score = min(excess * VELOCITY_WEIGHT, 40.0)
@@ -67,7 +78,13 @@ def risk_scorer_node(state: AgentState) -> dict:
                     f"Velocity: {velocity_count} transactions in last 60 min (threshold: {VELOCITY_THRESHOLD})"
                 )
         except Exception as exc:
-            logger.warning("Velocity check skipped: %s", exc)
+            # ── SENSOR: Tool failure — apply conservative degradation score ──
+            logger.error("[RISK_SCORER] TOOL_FAILURE: velocity_check failed txn=%s — %s",
+                         txn["transaction_id"], exc)
+            _tool_status["bq_velocity"] = f"failed: {type(exc).__name__}"
+            risk_score += 15.0  # conservative penalty: can't verify velocity
+            risk_factors.append("Velocity check unavailable — conservative risk penalty applied")
+            emit_metric("tool_failure", 1.0, labels={"tool": "bigquery_velocity", "agent": "risk_scorer"})
 
     # ── 3. Amount vs Historical Average (BigQuery) ─────────────────────────
     avg_amount = None
@@ -79,6 +96,7 @@ def risk_scorer_node(state: AgentState) -> dict:
             dataset=settings.bq_dataset,
             table=settings.bq_table,
         )
+        _tool_status["bq_avg_amount"] = "ok"
         if avg_amount and avg_amount > 0:
             multiplier = txn["amount"] / avg_amount
             if multiplier > HIGH_AMOUNT_MULTIPLIER_THRESHOLD:
@@ -90,6 +108,8 @@ def risk_scorer_node(state: AgentState) -> dict:
                 )
     except Exception as exc:
         logger.warning("Avg amount check skipped: %s", exc)
+        _tool_status["bq_avg_amount"] = f"failed: {type(exc).__name__}"
+        emit_metric("tool_failure", 1.0, labels={"tool": "bigquery_avg_amount", "agent": "risk_scorer"})
 
     # ── 4. Cap score at 100 ─────────────────────────────────────────────────
     risk_score = min(risk_score, 100.0)
@@ -106,6 +126,35 @@ def risk_scorer_node(state: AgentState) -> dict:
         escalation = "LOW"
 
     logger.info("Risk score for %s: %.1f (%s)", txn["transaction_id"], risk_score, escalation)
+
+    # ── SENSOR: Detailed score breakdown event ───────────────────────────
+    _sev = "WARNING" if risk_score >= 60 else "INFO"
+    emit_agent_event(
+        event="risk_score_computed",
+        agent="risk_scorer",
+        transaction_id=txn["transaction_id"],
+        severity=_sev,
+        card_id=txn["card_id"],
+        card_status=card_status,
+        velocity_count=velocity_count,
+        avg_amount=round(avg_amount, 2) if avg_amount else None,
+        txn_amount=txn["amount"],
+        amount_multiplier=round(txn["amount"] / avg_amount, 2) if avg_amount else None,
+        risk_score=risk_score,
+        escalation=escalation,
+        risk_factors=risk_factors,
+        tool_status=_tool_status,
+    )
+    record_handoff(
+        from_agent="risk_scorer",
+        to_agent="pattern_detector",
+        transaction_id=txn["transaction_id"],
+        risk_score=risk_score,
+        escalation=escalation,
+        reason="always_routes_to_pattern_detector",
+        tool_status=_tool_status,
+    )
+    emit_metric("risk_score", risk_score, labels={"agent": "risk_scorer", "escalation": escalation})
 
     summary = (
         f"Risk Score: {risk_score:.1f}/100 | Level: {escalation} | "
