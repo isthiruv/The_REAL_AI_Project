@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter
 from fastapi.responses import StreamingResponse
 
-from ..db import get_db
+from db import get_db
 
 router = APIRouter()
 logger = logging.getLogger(__name__)

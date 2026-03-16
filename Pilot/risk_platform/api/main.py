@@ -11,7 +11,9 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from .routes import incidents, containment, reports
+import routes.incidents as incidents
+import routes.containment as containment
+import routes.reports as reports
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)

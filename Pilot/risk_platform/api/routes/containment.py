@@ -8,7 +8,7 @@ import time
 from fastapi import APIRouter, Body, HTTPException
 from pydantic import BaseModel
 
-from ..db import get_db
+from db import get_db
 
 router = APIRouter()
 logger = logging.getLogger(__name__)

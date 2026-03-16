@@ -6,7 +6,7 @@ from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Query
 
-from ..db import get_db
+from db import get_db
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
