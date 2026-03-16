@@ -34,6 +34,20 @@ class Settings(BaseSettings):
     pubsub_alerts_topic: str = "alerts-output"
     pubsub_enabled: bool = True
 
+    # ATS (Agent Telemetry Stream) — Goal Drift pilot
+    ats_topic: str = "agentic-ats"           # Pub/Sub topic for emitting ATS events
+    containment_subscription: str = "containment-signals-sub"  # Pub/Sub sub for receiving containment
+    ats_enabled: bool = True                 # master switch for all ATS emission
+
+    # Goal Planner (Gemini Flash — Goal Drift instrumentation)
+    goal_planner_enabled: bool = True        # enable the Gemini Goal Planner in Risk Scorer
+    # Toggle: False = run only on HIGH/CRITICAL escalation (cost-efficient default)
+    #         True  = run on ALL transactions (full observability mode)
+    # Override via env:  GOAL_PLANNER_ALL_TRANSACTIONS=true
+    goal_planner_all_transactions: bool = False
+    goal_planner_temperature: float = 0.1   # low temp for deterministic goal revisions
+    goal_planner_max_tokens: int = 256       # JSON response is small
+
     # Agent thresholds
     explain_threshold: float = 60.0    # Explainer agent triggers above this score
     alert_threshold: float = 80.0      # Alert agent triggers above this score

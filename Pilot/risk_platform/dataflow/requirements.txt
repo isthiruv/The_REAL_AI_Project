@@ -1,0 +1,6 @@
+apache-beam[gcp]==2.55.0
+google-cloud-pubsub>=2.18.0
+google-cloud-spanner>=3.40.0
+google-cloud-storage>=2.14.0
+langchain-google-vertexai>=1.0.0
+langchain-core>=0.1.0

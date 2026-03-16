@@ -1,0 +1,104 @@
+{
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "title": "ATSEvent",
+    "description": "Agent Telemetry Stream event emitted by cc_txn_monitor agents",
+    "type": "object",
+    "required": [
+        "event_type",
+        "agent_id",
+        "tx_id",
+        "event_id",
+        "timestamp"
+    ],
+    "properties": {
+        "event_type": {
+            "type": "string",
+            "enum": [
+                "goal.revised",
+                "agent.started",
+                "agent.finished",
+                "alert.fired",
+                "containment.ack"
+            ]
+        },
+        "agent_id": {
+            "type": "string"
+        },
+        "tx_id": {
+            "type": "string"
+        },
+        "monitored_system": {
+            "type": "string",
+            "default": "cc_txn_monitor"
+        },
+        "event_id": {
+            "type": "string",
+            "format": "uuid"
+        },
+        "timestamp": {
+            "type": "number"
+        },
+        "previous_goal": {
+            "type": "string",
+            "enum": [
+                "quick_score_and_release",
+                "collect_more_device_evidence",
+                "check_external_watchlist",
+                "deep_behavioral_profiling",
+                "escalate_to_human_reviewer",
+                "block_transaction",
+                "forced_manual_review",
+                "frozen_by_containment"
+            ]
+        },
+        "new_goal": {
+            "type": "string",
+            "enum": [
+                "quick_score_and_release",
+                "collect_more_device_evidence",
+                "check_external_watchlist",
+                "deep_behavioral_profiling",
+                "escalate_to_human_reviewer",
+                "block_transaction",
+                "forced_manual_review",
+                "frozen_by_containment"
+            ]
+        },
+        "reason": {
+            "type": "string"
+        },
+        "confidence": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+        },
+        "evidence_hash": {
+            "type": "string"
+        },
+        "revision_number": {
+            "type": "integer",
+            "minimum": 0
+        },
+        "risk_score": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+        },
+        "escalation_level": {
+            "type": "string",
+            "enum": [
+                "LOW",
+                "MEDIUM",
+                "HIGH",
+                "CRITICAL"
+            ]
+        },
+        "model_version": {
+            "type": "string"
+        },
+        "deployment_env": {
+            "type": "string"
+        }
+    },
+    "additionalProperties": false
+}
