@@ -2,6 +2,21 @@
 
 ---
 
+## 🚀 Quick Reference — Deployed Dev Environment
+
+| What | URL / Command |
+|---|---|
+| **API (live, GCP Cloud Run)** | `https://risk-platform-api-qe3rxjct7q-uc.a.run.app` |
+| **Swagger / Interactive Docs** | `https://risk-platform-api-qe3rxjct7q-uc.a.run.app/docs` |
+| **Portal (static SPA)** | `https://storage.googleapis.com/realai-pilot-portal/index.html` |
+| **Portal (local dev, recommended)** | `cd Pilot/risk_platform/portal && npm run dev` → http://localhost:5173 |
+| **API (local dev, mock mode)** | `cd Pilot/risk_platform/api && uvicorn main:app --reload --port 8080` |
+| **GCP Project** | `realai-goaldrift-pilot` (us-central1) |
+| **Spanner** | `pilot-instance` / `risk-platform-db` (100 PU — dev cost) |
+
+> **Cost note:** Dataflow streaming job is **NOT running** to avoid cost. Use DirectRunner locally for pipeline tests, or see Section 6 for full E2E with real GCP.
+
+---
 ## 1. Unit Tests (No GCP Required)
 
 ### Setup
@@ -213,7 +228,7 @@ gcloud pubsub subscriptions pull containment-signals-sub \
   --project=cc-txn-monitor-prod
 
 # 3. Check via API (if deployed)
-curl https://risk-platform-api-<hash>-uc.a.run.app/api/incidents/?limit=3
+curl https://risk-platform-api-qe3rxjct7q-uc.a.run.app/api/incidents/?limit=3
 
 # 4. Check WORM bucket for incident file
 gsutil ls gs://cc-monitor-audit-worm/incidents/e2/e2e-test-*/
