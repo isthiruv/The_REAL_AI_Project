@@ -112,7 +112,7 @@ def manual_containment(body: ManualContainmentRequest):
             "expires_at":        time.time() + 600,
         }).encode()
 
-        future = publisher.publish(topic, payload, ordering_key=body.tx_id)
+        future = publisher.publish(topic, payload)
         msg_id = future.result(timeout=10)
 
         logger.info("[ContainmentAPI] Manual containment tx=%s level=%d by %s",

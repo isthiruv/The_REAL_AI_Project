@@ -51,6 +51,12 @@ app.include_router(containment.router, prefix="/api/containment", tags=["Contain
 app.include_router(reports.router,     prefix="/api/reports",     tags=["Reports"])
 
 
+@app.get("/health", tags=["Health"])
+def health():
+    return {"status": "ok", "service": "risk-platform-api"}
+
+
 @app.get("/healthz", tags=["Health"])
 def healthz():
+    """Alias for /health — kept for backward compatibility."""
     return {"status": "ok", "service": "risk-platform-api"}

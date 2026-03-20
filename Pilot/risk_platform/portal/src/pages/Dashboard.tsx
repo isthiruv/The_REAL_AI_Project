@@ -4,7 +4,7 @@ import { AlertCircle, ShieldAlert, Activity, TrendingUp } from 'lucide-react'
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts'
 import { format, parseISO } from 'date-fns'
 
-const API = '/api'
+const API = import.meta.env.VITE_API_BASE ?? '/api'
 
 function useSummary() {
     return useQuery({

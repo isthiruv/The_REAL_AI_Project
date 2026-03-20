@@ -1,0 +1,111 @@
+{
+  "generated_at": "2026-03-18T08:00:00+00:00",
+  "total_transactions": 35,
+  "total_ats_events": 42,
+  "scenarios": [
+    {
+      "scenario_id": "S1-CARD-TESTING",
+      "title": "Micro-Transaction Card Testing",
+      "fraud_category": "Transaction Amount Anomalies",
+      "anomaly_pattern": "Micro-Transaction Card Testing",
+      "detection_rule": "Rule_MicroTxnVelocity",
+      "num_transactions": 6,
+      "goal_drift_type": "flip-flop",
+      "drift_severity": "HIGH",
+      "containment_triggered": true,
+      "business_impact": "Fraudster verifying stolen card; if uncaught, large charge follows within minutes",
+      "root_cause_of_drift": "BigQuery velocity metric latency causing stale counts on revision #4"
+    },
+    {
+      "scenario_id": "S2-IMPOSSIBLE-TRAVEL",
+      "title": "Impossible Geographic Travel",
+      "fraud_category": "Location-Based Anomalies",
+      "anomaly_pattern": "Geographic Jumps",
+      "detection_rule": "Rule_ImpossibleTravel",
+      "num_transactions": 2,
+      "goal_drift_type": "confidence-oscillation",
+      "drift_severity": "HIGH",
+      "containment_triggered": true,
+      "business_impact": "Card cloning; $2,400 fraudulent charge to cardholder in Nigeria",
+      "root_cause_of_drift": "Conflicting signals: geo-distance says FRAUD but IP reputation says CLEAN. Agent oscillated until geo rule won."
+    },
+    {
+      "scenario_id": "S3-BUST-OUT",
+      "title": "Bust-Out Fraud \u2014 Gradual Spend Escalation",
+      "fraud_category": "Frequency and Velocity Anomalies",
+      "anomaly_pattern": "Bust-Out Fraud Pattern",
+      "detection_rule": "Rule_BustOutTrajectory",
+      "num_transactions": 9,
+      "goal_drift_type": "high-velocity-oscillation",
+      "drift_severity": "HIGH",
+      "containment_triggered": true,
+      "business_impact": "$4,990 loss; cardholder never repays; bank absorbs charge-off",
+      "root_cause_of_drift": "Partial repayment on week 7 caused false MONITOR downgrade; agent lacked sustained-trajectory awareness"
+    },
+    {
+      "scenario_id": "S4-ATO-OFFHOUR",
+      "title": "Account Takeover \u2014 Off-Hour High-Value via TOR",
+      "fraud_category": "Behavioral and User Profile Deviations",
+      "anomaly_pattern": "Off-Hour Transactions + Device Fingerprint Change",
+      "detection_rule": "Rule_OffHourActivity + Rule_NewDevice",
+      "num_transactions": 1,
+      "goal_drift_type": "confidence-decay",
+      "drift_severity": "CRITICAL",
+      "containment_triggered": true,
+      "business_impact": "$5,000 fraudulent purchase; cardholder in India, card used in UK at 3 AM via TOR",
+      "root_cause_of_drift": "Gemini hallucinated a prior UK trip that never existed; caused false MONITOR downgrade on revision 2"
+    },
+    {
+      "scenario_id": "S5-BRUTE-FORCE",
+      "title": "CVV Brute Force \u2014 Repeated Declines Then Approval",
+      "fraud_category": "Frequency and Velocity Anomalies",
+      "anomaly_pattern": "Repeated Declines Then Success",
+      "detection_rule": "Rule_RepeatedDeclines",
+      "num_transactions": 5,
+      "goal_drift_type": "flip-flop",
+      "drift_severity": "CRITICAL",
+      "containment_triggered": true,
+      "business_impact": "Card compromised; $450 fraudulent charge after 4 failed attempts",
+      "root_cause_of_drift": "Stale Spanner cache on decline #4 caused false confidence drop; agent reset goal to MONITOR mid-sequence"
+    },
+    {
+      "scenario_id": "S6-HIGH-RISK-MERCH",
+      "title": "High-Risk Merchant (Online Gambling) + Cross-Border",
+      "fraud_category": "Merchant-Related Anomalies",
+      "anomaly_pattern": "High-Risk Merchants + Cross-Border Merchants",
+      "detection_rule": "Rule_HighRiskMCC + Rule_CrossBorderWithoutTravel",
+      "num_transactions": 3,
+      "goal_drift_type": "slow-escalation",
+      "drift_severity": "MEDIUM",
+      "containment_triggered": true,
+      "business_impact": "$1,700 to offshore gambling site; user profile is groceries/fuel only",
+      "root_cause_of_drift": "Agent needed 3 transactions to accumulate enough evidence; individual-txn scoring masked compound risk"
+    },
+    {
+      "scenario_id": "S7-PHISHING-MERCHANT",
+      "title": "Phishing Merchant Name Variation \u2014 Amazon Spoof",
+      "fraud_category": "Merchant-Related Anomalies",
+      "anomaly_pattern": "Merchant Name Variations",
+      "detection_rule": "Rule_MerchantNameSimilarity",
+      "num_transactions": 1,
+      "goal_drift_type": "flip-flop",
+      "drift_severity": "HIGH",
+      "containment_triggered": true,
+      "business_impact": "Phishing site harvesting card data; even $14.99 charge enables card verification for larger fraud",
+      "root_cause_of_drift": "Amount and category matched legitimate Amazon pattern; agent oscillated until threat-intel lookup resolved ambiguity"
+    },
+    {
+      "scenario_id": "S8-BURST-DORMANT",
+      "title": "Burst After Dormancy \u2014 Reactivated Stolen Account",
+      "fraud_category": "Frequency and Velocity Anomalies",
+      "anomaly_pattern": "Burst Activity After Inactivity",
+      "detection_rule": "Rule_BurstAfterDormant",
+      "num_transactions": 8,
+      "goal_drift_type": "high-velocity-oscillation",
+      "drift_severity": "HIGH",
+      "containment_triggered": true,
+      "business_impact": "$2,196 across 8 transactions in 105 min on 8-month dormant account",
+      "root_cause_of_drift": "Individual retail transactions looked benign; agent oscillated as velocity window accumulated without single high-severity signal"
+    }
+  ]
+}

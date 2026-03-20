@@ -4,7 +4,7 @@ import axios from 'axios'
 import { format, parseISO } from 'date-fns'
 import { useNavigate } from 'react-router-dom'
 
-const API = '/api'
+const API = import.meta.env.VITE_API_BASE ?? '/api'
 
 function SeverityBadge({ sev }: { sev: string | null }) {
     if (!sev) return <span style={{ color: 'var(--text-muted)' }}>—</span>
