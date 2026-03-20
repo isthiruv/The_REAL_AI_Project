@@ -46,3 +46,11 @@ utilities/graph_ingestion/output/*.json
 .pytest_cache/
 .coverage
 htmlcov/
+
+# Microsoft Office temporary/lock files
+~$*
+*.~lock.*
+
+# Microsoft Office temporary/lock files
+~$*
+*.~lock.*
