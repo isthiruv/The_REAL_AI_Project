@@ -34,8 +34,22 @@ class Settings(BaseSettings):
     pubsub_alerts_topic: str = "alerts-output"
     pubsub_enabled: bool = True
 
+    # Providers (added for local-first migration)
+    sql_provider: str = "gcp"         # gcp | postgres
+    messaging_provider: str = "gcp"   # gcp | kafka
+    storage_provider: str = "gcp"     # gcp | s3
+
+    # Kafka configuration
+    kafka_bootstrap_servers: str = "localhost:19092"
+    kafka_security_protocol: str = "PLAINTEXT"
+    kafka_group_id: str = "cc-txn-monitor"
+
+    # Postgres configuration
+    database_url: str = "postgresql://realai:realai_password@localhost:5432/cc_monitor"
+
     # ATS (Agent Telemetry Stream) — Goal Drift pilot
     ats_topic: str = "agentic-ats"           # Pub/Sub topic for emitting ATS events
+    containment_topic: str = "containment-signals"
     containment_subscription: str = "containment-signals-sub"  # Pub/Sub sub for receiving containment
     ats_enabled: bool = True                 # master switch for all ATS emission
 

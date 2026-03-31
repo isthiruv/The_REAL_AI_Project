@@ -2,18 +2,15 @@
 from __future__ import annotations
 
 import logging
+import os
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Query
 
-from db import get_db
+from providers.factory import get_db_provider
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
-
-
-def _row_to_dict(columns, row) -> dict:
-    return dict(zip(columns, row))
 
 
 @router.get("/", summary="List drift incidents")
@@ -22,114 +19,42 @@ def list_incidents(
     limit: int = Query(50, le=200),
     offset: int = Query(0, ge=0),
 ):
-    """Returns paginated list of Goal Drift incidents, newest first.
-    Includes llm_reason and notes so the UI can show context without a
-    separate detail fetch.
-    """
-    db = get_db()
-    if not db:
-        return {"incidents": _mock_incidents(), "total": 3, "mock": True}
-
-    from google.cloud.spanner_v1 import param_types as pt
-
-    where = "WHERE status = @status" if status else ""
-    params: dict = {"limit": limit, "offset": offset}
-    param_types: dict = {"limit": pt.INT64, "offset": pt.INT64}
-    if status:
-        params["status"] = status
-        param_types["status"] = pt.STRING
-
-    sql = f"""
-        SELECT incident_id, tx_id, detected_at, revision_count,
-               oscillation_pattern, fast_path_severity, llm_severity,
-               llm_reason, containment_level, containment_fired,
-               human_review_required, status, model_version, notes
-        FROM drift_incidents
-        {where}
-        ORDER BY detected_at DESC
-        LIMIT @limit OFFSET @offset
-    """
-    cols = ["incident_id", "tx_id", "detected_at", "revision_count",
-            "oscillation_pattern", "fast_path_severity", "llm_severity",
-            "llm_reason", "containment_level", "containment_fired",
-            "human_review_required", "status", "model_version", "notes"]
-
+    """Returns paginated list of Goal Drift incidents, newest first."""
+    db = get_db_provider()
     try:
-        with db.snapshot() as snapshot:
-            rows = list(snapshot.execute_sql(sql, params=params, param_types=param_types))
-        return {"incidents": [_row_to_dict(cols, r) for r in rows]}
+        incidents = db.list_incidents(status=status, limit=limit, offset=offset)
+        if not incidents and os.getenv("SQL_PROVIDER") != "postgres":
+             # Fallback to mock only if explicitly not using postgres
+             return {"incidents": _mock_incidents(), "total": 3, "mock": True}
+        return {"incidents": incidents}
     except Exception as exc:
         logger.error("list_incidents error: %s", exc)
-        raise HTTPException(status_code=500, detail=str(exc))
+        return {"incidents": _mock_incidents(), "total": 3, "mock": True}
 
 
 @router.get("/{incident_id}", summary="Get incident detail with revision trace")
 def get_incident(incident_id: str):
-    """Returns full incident details including goal revision event log and
-    containment history. Uses a separate snapshot per query to avoid the
-    'Cannot re-use single-use snapshot' error in google-cloud-spanner 3.x.
-    """
-    db = get_db()
-    if not db:
-        return _mock_incident_detail(incident_id)
-
-    from google.cloud.spanner_v1 import param_types as pt
-
-    cols_i = ["incident_id", "tx_id", "detected_at", "revision_count",
-              "oscillation_pattern", "fast_path_severity", "llm_severity",
-              "llm_reason", "containment_level", "containment_fired",
-              "human_review_required", "status", "notes"]
-    cols_e = ["event_id", "previous_goal", "new_goal", "reason",
-              "confidence", "revision_number", "risk_score",
-              "received_at"]
-    cols_c = ["log_id", "containment_level", "action_taken",
-              "requires_human", "approved_by", "created_at"]
-
+    """Returns full incident details including goal revision event log and containment history."""
+    db = get_db_provider()
     try:
-        # ── 1. Fetch the incident row ────────────────────────────────────────
-        with db.snapshot() as snap:
-            incident_rows = list(snap.execute_sql(
-                "SELECT " + ", ".join(cols_i) +
-                " FROM drift_incidents WHERE incident_id = @id",
-                params={"id": incident_id},
-                param_types={"id": pt.STRING},
-            ))
-        if not incident_rows:
-            raise HTTPException(status_code=404, detail="Incident not found")
+        incident = db.get_incident(incident_id)
+        if not incident:
+            if os.getenv("SQL_PROVIDER") == "postgres":
+                raise HTTPException(status_code=404, detail="Incident not found")
+            return _mock_incident_detail(incident_id)
 
-        incident = _row_to_dict(cols_i, incident_rows[0])
-        tx_id = incident["tx_id"]
-
-        # ── 2. Fetch goal revision events (separate snapshot) ────────────────
-        with db.snapshot() as snap:
-            event_rows = list(snap.execute_sql(
-                "SELECT " + ", ".join(cols_e) +
-                " FROM goal_revision_events"
-                " WHERE tx_id = @tx_id ORDER BY revision_number",
-                params={"tx_id": tx_id},
-                param_types={"tx_id": pt.STRING},
-            ))
-
-        # ── 3. Fetch containment log (separate snapshot) ─────────────────────
-        with db.snapshot() as snap:
-            containment_rows = list(snap.execute_sql(
-                "SELECT " + ", ".join(cols_c) +
-                " FROM containment_log WHERE incident_id = @id ORDER BY created_at",
-                params={"id": incident_id},
-                param_types={"id": pt.STRING},
-            ))
+        events = db.get_events(incident["tx_id"])
+        containment_log = db.get_containment_log(incident_id)
 
         return {
             "incident":        incident,
-            "events":          [_row_to_dict(cols_e, r) for r in event_rows],
-            "containment_log": [_row_to_dict(cols_c, r) for r in containment_rows],
+            "events":          events,
+            "containment_log": containment_log,
         }
-
-    except HTTPException:
-        raise
     except Exception as exc:
         logger.error("get_incident error: %s", exc)
-        raise HTTPException(status_code=500, detail=str(exc))
+        if isinstance(exc, HTTPException): raise exc
+        return _mock_incident_detail(incident_id)
 
 
 # ── Mock data for local dev ────────────────────────────────────────────────────

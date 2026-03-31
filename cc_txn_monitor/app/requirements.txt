@@ -17,7 +17,9 @@ google-cloud-pubsub>=2.19.0
 google-cloud-aiplatform>=1.42.0
 google-cloud-secret-manager>=2.18.0
 
-# Graph DB
+# Database / Messaging
+psycopg2-binary>=2.9.9
+confluent-kafka>=2.3.0
 neo4j>=5.15.0
 
 # Observability

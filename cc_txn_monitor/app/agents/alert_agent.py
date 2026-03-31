@@ -5,8 +5,7 @@ from langchain_core.messages import AIMessage
 
 from ..state import AgentState
 from ..config import get_settings
-from ..tools.spanner_tool import write_alert
-from ..tools.pubsub_tool import publish_alert
+from ..providers import get_sql_provider, get_messaging_provider
 from ..observability.sensors import emit_agent_event, emit_metric
 from ..observability.invariants import check_state
 
@@ -37,36 +36,38 @@ def alert_agent_node(state: AgentState) -> dict:
     alert_id = None
     alert_published = False
 
-    # ── Write to Spanner ─────────────────────────────────────────────────
-    if settings.spanner_enabled:
-        alert_id = write_alert(
-            transaction_id=txn["transaction_id"],
-            card_id=txn["card_id"],
-            risk_score=risk_score,
-            risk_factors=all_factors,
-            explanation=explanation,
-            escalation_level=escalation,
-            instance_id=settings.spanner_instance,
-            database_id=settings.spanner_database,
-            project=settings.gcp_project,
-        )
+    # Providers
+    sql_provider = get_sql_provider()
+    messaging_provider = get_messaging_provider()
+
+    # ── Write Alert (SQL) ────────────────────────────────────────────────
+    if settings.spanner_enabled or settings.sql_provider == "postgres":
+        alert_id = sql_provider.insert_alert({
+            "transaction_id": txn["transaction_id"],
+            "card_id": txn["card_id"],
+            "risk_score": risk_score,
+            "risk_factors": all_factors,
+            "explanation": explanation,
+            "status": escalation,
+        })
     else:
         import uuid
         alert_id = str(uuid.uuid4())
-        logger.info("Spanner disabled — alert_id generated locally: %s", alert_id)
+        logger.info("SQL persistence disabled — alert_id generated locally: %s", alert_id)
 
-    # ── Publish to Pub/Sub ───────────────────────────────────────────────
-    if alert_id and settings.pubsub_enabled:
-        alert_published = publish_alert(
-            alert_id=alert_id,
-            transaction_id=txn["transaction_id"],
-            card_id=txn["card_id"],
-            risk_score=risk_score,
-            escalation_level=escalation,
-            anomaly_flags=all_factors,
-            explanation=explanation,
-            project=settings.gcp_project,
-            topic_id=settings.pubsub_alerts_topic,
+    # ── Emit Alert (Messaging) ───────────────────────────────────────────
+    if alert_id and (settings.pubsub_enabled or settings.messaging_provider == "kafka"):
+        alert_published = messaging_provider.publish(
+            topic=settings.pubsub_alerts_topic,
+            message={
+                "alert_id": alert_id,
+                "transaction_id": txn["transaction_id"],
+                "card_id": txn["card_id"],
+                "risk_score": risk_score,
+                "escalation_level": escalation,
+                "anomaly_flags": all_factors,
+                "explanation": explanation,
+            }
         )
 
     status = "✓ persisted + published" if alert_published else "✓ persisted (Pub/Sub skipped)"

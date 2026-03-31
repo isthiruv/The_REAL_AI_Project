@@ -26,24 +26,8 @@ logger = logging.getLogger(__name__)
 _PROJECT = os.environ.get("GCP_PROJECT", "cc-txn-monitor-prod")
 _ATS_TOPIC = os.environ.get("ATS_TOPIC", "agentic-ats")
 
-_publisher = None
-
-
-def _get_publisher():
-    global _publisher
-    if _publisher is None:
-        try:
-            from google.cloud import pubsub_v1
-            # Enable message ordering on the publisher
-            _publisher = pubsub_v1.PublisherClient(
-                publisher_options=pubsub_v1.types.PublisherOptions(
-                    enable_message_ordering=True,
-                )
-            )
-            logger.info("ATSEmitter: Pub/Sub publisher initialised (topic=%s)", _ATS_TOPIC)
-        except Exception as exc:
-            logger.warning("ATSEmitter: Pub/Sub unavailable, using log-only mode: %s", exc)
-    return _publisher
+from ..providers import get_messaging_provider
+from ..config import get_settings
 
 
 class ATSEmitter:
@@ -57,12 +41,10 @@ class ATSEmitter:
 
     def __init__(
         self,
-        project: str = _PROJECT,
         topic: str = _ATS_TOPIC,
     ):
-        self._project = project
         self._topic = topic
-        self._topic_path: Optional[str] = None
+        self._messaging_provider = get_messaging_provider()
 
     def _topic_fqn(self) -> str:
         if not self._topic_path:
@@ -89,23 +71,21 @@ class ATSEmitter:
                 event.confidence or 0.0,
             )
 
-            pub = _get_publisher()
-            if pub:
-                future = pub.publish(
-                    self._topic_fqn(),
-                    data,
-                    # Message attributes (filterable in Pub/Sub subscriptions)
+            settings = get_settings()
+            if settings.ats_enabled:
+                success = self._messaging_provider.publish(
+                    topic=self._topic,
+                    message=payload,
+                    # Kafka/PubSub attributes
                     event_type=event.event_type,
                     agent_id=event.agent_id,
                     monitored_system=event.monitored_system,
-                    # Ordering key ensures all events for a tx_id arrive in order
                     ordering_key=event.tx_id,
                 )
-                future.add_done_callback(
-                    lambda f: self._on_publish(f, event.event_id, event.tx_id)
-                )
+                if not success:
+                    logger.warning("[ATS] publish failed (non-fatal)")
             else:
-                # Fallback: emit as structured log (Cloud Logging picks this up)
+                # Fallback: emit as structured log
                 logger.info("[ATS][log-only] %s", json.dumps(payload, default=str))
 
         except Exception as exc:

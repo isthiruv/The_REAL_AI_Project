@@ -8,13 +8,10 @@ import time
 from fastapi import APIRouter, Body, HTTPException
 from pydantic import BaseModel
 
-from db import get_db
+from providers.factory import get_db_provider, get_messaging_provider
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
-
-_PROJECT = os.environ.get("GCP_PROJECT", "cc-txn-monitor-prod")
-_CONTAINMENT_TOPIC = os.environ.get("CONTAINMENT_TOPIC", "containment-signals")
 
 
 class ApprovalRequest(BaseModel):
@@ -35,28 +32,13 @@ def approve_containment(incident_id: str, body: ApprovalRequest):
     Human review approval for Level 2 (HARD) or Level 3 (QUARANTINE) containment.
     Triggers the containment callback to the monitored system.
     """
-    db = get_db()
-    if not db:
-        return {"approved": True, "incident_id": incident_id, "mock": True}
-
+    db = get_db_provider()
     try:
-        from google.cloud.spanner_v1 import param_types
-        with db.batch() as batch:
-            batch.update(
-                table="drift_incidents",
-                columns=["incident_id", "human_approved_at", "human_approved_by", "notes"],
-                values=[(
-                    incident_id,
-                    "spanner.commit_timestamp()",
-                    body.approved_by,
-                    body.notes,
-                )],
-            )
-            batch.update(
-                table="containment_log",
-                columns=["incident_id", "approved_by", "approved_at"],
-                values=[(incident_id, body.approved_by, "spanner.commit_timestamp()")],
-            )
+        success = db.approve_containment(incident_id, body.approved_by, body.notes)
+        if not success:
+            if os.getenv("SQL_PROVIDER") == "postgres":
+                 raise HTTPException(status_code=500, detail="Failed to approve containment")
+            return {"approved": True, "incident_id": incident_id, "mock": True}
 
         logger.info("[ContainmentAPI] Incident %s approved by %s", incident_id, body.approved_by)
         return {"approved": True, "incident_id": incident_id, "approved_by": body.approved_by}
@@ -69,17 +51,13 @@ def approve_containment(incident_id: str, body: ApprovalRequest):
 @router.post("/{incident_id}/resolve", summary="Resolve / suppress an incident")
 def resolve_incident(incident_id: str, status: str = "RESOLVED", notes: str = ""):
     """Mark an incident as RESOLVED or SUPPRESSED."""
-    db = get_db()
-    if not db:
-        return {"updated": True, "incident_id": incident_id, "status": status, "mock": True}
-
+    db = get_db_provider()
     try:
-        with db.batch() as batch:
-            batch.update(
-                table="drift_incidents",
-                columns=["incident_id", "status", "resolved_at", "notes"],
-                values=[(incident_id, status, "spanner.commit_timestamp()", notes)],
-            )
+        success = db.resolve_incident(incident_id, status, notes)
+        if not success:
+            if os.getenv("SQL_PROVIDER") == "postgres":
+                 raise HTTPException(status_code=500, detail="Failed to resolve incident")
+            return {"updated": True, "incident_id": incident_id, "status": status, "mock": True}
         return {"updated": True, "incident_id": incident_id, "status": status}
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
@@ -91,33 +69,28 @@ def manual_containment(body: ManualContainmentRequest):
     Operator-initiated containment (e.g., from the portal dashboard).
     Publishes directly to containment-signals.
     """
-    import json
+    messaging = get_messaging_provider()
     try:
-        from google.cloud import pubsub_v1
-        publisher = pubsub_v1.PublisherClient()
-        topic = f"projects/{_PROJECT}/topics/{_CONTAINMENT_TOPIC}"
-
         forced_goal = None
         if body.containment_level == 1:
             forced_goal = "frozen_by_containment"
         elif body.containment_level >= 2:
             forced_goal = "forced_manual_review"
 
-        payload = json.dumps({
+        payload = {
             "tx_id":             body.tx_id,
             "containment_level": body.containment_level,
             "forced_goal":       forced_goal,
             "reason":            body.reason,
             "incident_id":       f"manual-{int(time.time())}",
             "expires_at":        time.time() + 600,
-        }).encode()
+        }
 
-        future = publisher.publish(topic, payload)
-        msg_id = future.result(timeout=10)
+        success = messaging.publish_containment(payload)
 
         logger.info("[ContainmentAPI] Manual containment tx=%s level=%d by %s",
                     body.tx_id, body.containment_level, body.operator)
-        return {"published": True, "msg_id": msg_id, "tx_id": body.tx_id}
+        return {"published": success, "tx_id": body.tx_id}
 
     except Exception as exc:
         logger.error("manual_containment error: %s", exc)

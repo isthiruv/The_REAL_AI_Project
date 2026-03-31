@@ -20,8 +20,8 @@ from langchain_core.messages import AIMessage
 
 from ..state import AgentState
 from ..config import get_settings
-from ..tools.bigquery_tool import query_velocity, compute_avg_amount
-from ..tools.spanner_tool import get_card_status
+from .supervisor import supervisor_node
+from ..providers import get_sql_provider
 from ..observability.sensors import emit_agent_event, record_handoff, emit_metric
 from ..observability.invariants import check_state
 from ..ats.emitter import ats_emitter
@@ -72,15 +72,13 @@ def risk_scorer_node(state: AgentState) -> dict:
     # Track which tools succeeded/failed for the sensor event
     _tool_status: dict = {"spanner": "skipped", "bq_velocity": "skipped", "bq_avg_amount": "skipped"}
 
-    # ── 1. Card Status (Spanner) ────────────────────────────────────────────
+    # Providers
+    sql_provider = get_sql_provider()
+
+    # ── 1. Card Status (Spanner-equivalent) ──────────────────────────────────
     card_status = "UNKNOWN"
-    if settings.spanner_enabled:
-        card_status = get_card_status(
-            card_id=txn["card_id"],
-            instance_id=settings.spanner_instance,
-            database_id=settings.spanner_database,
-            project=settings.gcp_project,
-        )
+    if settings.spanner_enabled or settings.sql_provider == "postgres":
+        card_status = sql_provider.get_card_status(txn["card_id"])
         _tool_status["spanner"] = "ok" if card_status != "UNKNOWN" else "degraded"
     else:
         card_status = "ACTIVE"  # assume active in local dev
@@ -91,16 +89,13 @@ def risk_scorer_node(state: AgentState) -> dict:
         risk_factors.append(f"Card is {card_status} — transaction attempt blocked")
         logger.warning("Frozen/blocked card transaction: %s", txn["card_id"])
 
-    # ── 2. Velocity Check (BigQuery) ────────────────────────────────────────
+    # ── 2. Velocity Check (BigQuery-equivalent) ─────────────────────────────
     velocity_count = 0
-    if settings.vertex_ai_enabled or True:  # BQ is always usable
+    if True:  # SQL provider is always usable for velocity
         try:
-            velocity_count = query_velocity(
+            velocity_count = sql_provider.query_velocity(
                 card_id=txn["card_id"],
-                transaction_timestamp=txn["transaction_timestamp"],
-                project=settings.gcp_project,
-                dataset=settings.bq_dataset,
-                table=settings.bq_table,
+                ts=txn["transaction_timestamp"],
             )
             _tool_status["bq_velocity"] = "ok"
             if velocity_count > VELOCITY_THRESHOLD:
@@ -119,15 +114,12 @@ def risk_scorer_node(state: AgentState) -> dict:
             risk_factors.append("Velocity check unavailable — conservative risk penalty applied")
             emit_metric("tool_failure", 1.0, labels={"tool": "bigquery_velocity", "agent": "risk_scorer"})
 
-    # ── 3. Amount vs Historical Average (BigQuery) ─────────────────────────
+    # ── 3. Amount vs Historical Average (BigQuery-equivalent) ──────────────
     avg_amount = None
     try:
-        avg_amount = compute_avg_amount(
+        avg_amount = sql_provider.compute_avg_amount(
             card_id=txn["card_id"],
             merchant_category=txn["merchant_category"],
-            project=settings.gcp_project,
-            dataset=settings.bq_dataset,
-            table=settings.bq_table,
         )
         _tool_status["bq_avg_amount"] = "ok"
         if avg_amount and avg_amount > 0:

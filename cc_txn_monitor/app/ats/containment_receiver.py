@@ -39,8 +39,8 @@ from .schema import ContainmentLevel, GoalType
 
 logger = logging.getLogger(__name__)
 
-_PROJECT          = os.environ.get("GCP_PROJECT", "cc-txn-monitor-prod")
-_CONTAINMENT_SUB  = os.environ.get("CONTAINMENT_SUBSCRIPTION", "containment-signals-sub")
+from ..providers import get_messaging_provider
+from ..config import get_settings
 
 
 class ContainmentReceiver:
@@ -49,10 +49,9 @@ class ContainmentReceiver:
     makes them available to the agent pipeline via `check_containment()`.
     """
 
-    def __init__(self, project: str = _PROJECT, subscription: str = _CONTAINMENT_SUB):
-        self._project      = project
-        self._subscription = subscription
-        self._sub_path     = f"projects/{project}/subscriptions/{subscription}"
+    def __init__(self, subscription: Optional[str] = None):
+        self._subscription = subscription or get_settings().containment_subscription
+        self._messaging_provider = get_messaging_provider()
         self._overrides: dict[str, dict] = {}   # tx_id → containment payload
         self._quarantines: set[str] = set()     # device_fingerprints quarantined
         self._lock         = threading.Lock()
@@ -125,44 +124,20 @@ class ContainmentReceiver:
     # ── Background thread ──────────────────────────────────────────────────────
 
     def _run(self) -> None:
+        settings = get_settings()
+        # Default fallback for topic name if not in settings
+        topic = getattr(settings, 'containment_topic', 'containment-signals')
+        
+        self._messaging_provider.subscribe(
+            topic=topic,
+            callback=self._handle_message_payload,
+            subscription=self._subscription,
+            stop_event=self._stop_event,
+            group_id=settings.kafka_group_id
+        )
+
+    def _handle_message_payload(self, payload: dict) -> None:
         try:
-            from google.cloud import pubsub_v1
-
-            subscriber = pubsub_v1.SubscriberClient()
-            logger.info("[ContainmentReceiver] Pub/Sub subscriber connected")
-
-            while not self._stop_event.is_set():
-                try:
-                    response = subscriber.pull(
-                        request={
-                            "subscription": self._sub_path,
-                            "max_messages": 50,
-                        },
-                        timeout=5,
-                    )
-                    ack_ids = []
-                    for msg in response.received_messages:
-                        ack_ids.append(msg.ack_id)
-                        self._handle_message(msg.message)
-
-                    if ack_ids:
-                        subscriber.acknowledge(
-                            request={"subscription": self._sub_path, "ack_ids": ack_ids}
-                        )
-                except Exception as exc:
-                    if not self._stop_event.is_set():
-                        logger.warning("[ContainmentReceiver] pull error: %s", exc)
-                        time.sleep(2)
-
-        except ImportError:
-            logger.warning("[ContainmentReceiver] google-cloud-pubsub not installed; "
-                           "containment overrides will not be received")
-        except Exception as exc:
-            logger.error("[ContainmentReceiver] fatal error: %s", exc)
-
-    def _handle_message(self, message) -> None:
-        try:
-            payload = json.loads(message.data.decode("utf-8"))
             tx_id   = payload.get("tx_id")
             level   = payload.get("containment_level", 0)
             device  = payload.get("device_fingerprint")
@@ -183,7 +158,7 @@ class ContainmentReceiver:
                     self._overrides[tx_id] = {**payload, "expires_at": expires}
 
         except Exception as exc:
-            logger.warning("[ContainmentReceiver] message parse error: %s", exc)
+            logger.warning("[ContainmentReceiver] message handle error: %s", exc)
 
 
 # ── Module-level singleton ─────────────────────────────────────────────────────
