@@ -21,7 +21,7 @@ Systems and Methods for Real-Time Detection, Containment, and Governance of Agen
 
 This invention relates to artificial intelligence governance systems, and more particularly to:
 
-1. A comprehensive enterprise AI risk framework for detecting, classifying, measuring, and reporting risks arising from generative and agentic AI systems in enterprise contexts, aligned with global AI standards including NIST AI Risk Management Framework (NIST AI RMF 1.0), United States White House Office of Management and Budget Executive Order 14110 (WH OMB EO 14110), India's Frontier Responsible Empowering AI (FREE AI) framework, and sector-specific regulations including SR 11-7.
+1. A comprehensive enterprise AI risk framework for detecting, classifying, measuring, and reporting risks arising from generative and agentic AI systems in enterprise contexts, aligned with global AI standards including NIST AI Risk Management Framework (NIST AI RMF 1.0), United States White House Office of Management and Budget Executive Order 14110 (WH OMB EO 14110), India's Frontier Responsible Empowering AI (FREE AI) framework, and sector-specific regulations including SR 11-7 / SR 26-2.
 
 2. A novel model-based framework, with implemented computational models, for detecting and managing Agentic AI Goal Drift in near-real-time, using telemetry inputs that go beyond conventional operational metrics to include semantic goal-vector embeddings, stochastic behavioral distribution analysis, and multi-model ensemble detection.
 
